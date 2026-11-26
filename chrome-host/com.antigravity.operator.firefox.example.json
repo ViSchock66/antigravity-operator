@@ -1,0 +1,9 @@
+{
+  "name": "com.antigravity.operator",
+  "description": "Antigravity Operator Firefox Native Messaging Bridge",
+  "path": "<PATH_TO_ANTIGRAVITY_OPERATOR>\\chrome-host\\firefox-host.cmd",
+  "type": "stdio",
+  "allowed_extensions": [
+    "antigravity-operator@local"
+  ]
+}

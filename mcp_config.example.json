@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "operator": {
+      "command": "node",
+      "args": [
+        "<PATH_TO_ANTIGRAVITY_OPERATOR>/server/index.mjs"
+      ]
+    }
+  }
+}

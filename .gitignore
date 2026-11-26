@@ -1,0 +1,18 @@
+# Dependencias y paquetes generados
+node_modules/
+dist/
+
+# Binario nativo (se compila automáticamente desde native/DesktopDriver.cs con csc.exe)
+native/*.exe
+native/*.pdb
+
+# Configuración local con rutas absolutas del equipo (usar *.example.json o scripts/setup-windows.ps1)
+mcp_config.json
+chrome-host/com.antigravity.operator.json
+chrome-host/com.antigravity.operator.firefox.json
+
+# Notas internas de relevo, respaldos y logs
+HANDOFF*.md
+*.bak-*
+*.log
+*.tmp

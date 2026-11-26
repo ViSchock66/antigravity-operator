@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>Antigravity Operator (Firefox)</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 14px;
+      width: 290px;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: #0d1117;
+      color: #e6edf3;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .header img {
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+    }
+    .title {
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.2;
+    }
+    .sub {
+      font-size: 11px;
+      color: #8b949e;
+    }
+    .card {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12px;
+      margin-bottom: 10px;
+    }
+    .row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: 4px 0;
+    }
+    .badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .ok { background: #143d26; color: #3fb950; border: 1px solid #238636; }
+    .warn { background: #3b2b12; color: #d29922; border: 1px solid #9e6a03; }
+    .err { background: #3d181a; color: #f85149; border: 1px solid #da3633; }
+    button {
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: 6px;
+      border: 1px solid #30363d;
+      background: #21262d;
+      color: #e6edf3;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #30363d;
+    }
+    code {
+      font-size: 10px;
+      color: #79c0ff;
+      word-break: break-all;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <img src="icons/icon48.png" alt="Logo" />
+    <div>
+      <div class="title">Antigravity Operator</div>
+      <div class="sub">Puente Firefox nativo (sin Playwright)</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <span>Native Host</span>
+      <span id="native-badge" class="badge warn">Conectando...</span>
+    </div>
+    <div class="row">
+      <span>Servidor MCP</span>
+      <span id="pipe-badge" class="badge warn">Esperando...</span>
+    </div>
+    <div class="row">
+      <span>Pestañas creadas</span>
+      <span id="owned-count">0</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="sub">Add-on ID</div>
+    <code id="ext-id">-</code>
+    <div class="sub" style="margin-top:6px;">Último estado</div>
+    <div id="last-error" style="font-size:11px; color:#8b949e; margin-top:2px;">OK</div>
+  </div>
+
+  <button id="btn-reconnect">Reconectar puente</button>
+
+  <script src="popup.js"></script>
+</body>
+</html>

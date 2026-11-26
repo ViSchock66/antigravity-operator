@@ -1,0 +1,40 @@
+{
+  "manifest_version": 2,
+  "name": "Antigravity Operator",
+  "version": "1.1.0",
+  "description": "Puente silencioso de automatizacion Firefox (WebExtension + Native Messaging sin Playwright) para Google Antigravity.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "antigravity-operator@local",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "browser_action": {
+    "default_title": "Antigravity Operator",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "background": {
+    "scripts": ["background.js"],
+    "persistent": true
+  },
+  "permissions": [
+    "tabs",
+    "activeTab",
+    "nativeMessaging",
+    "alarms",
+    "<all_urls>"
+  ]
+}
