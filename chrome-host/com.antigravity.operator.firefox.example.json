@@ -4,6 +4,6 @@
   "path": "<PATH_TO_ANTIGRAVITY_OPERATOR>\\chrome-host\\firefox-host.cmd",
   "type": "stdio",
   "allowed_extensions": [
-    "antigravity-operator@local"
+    "antigravity-operator@vischock66.github.io"
   ]
 }

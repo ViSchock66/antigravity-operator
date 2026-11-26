@@ -2,10 +2,11 @@
   "manifest_version": 2,
   "name": "Antigravity Operator",
   "version": "1.1.0",
-  "description": "Puente silencioso de automatizacion Firefox (WebExtension + Native Messaging sin Playwright) para Google Antigravity.",
+  "description": "Standalone Native Messaging bridge for Antigravity Operator MCP server (silent background automation and user handoff).",
+  "homepage_url": "https://github.com/ViSchock66/antigravity-operator",
   "browser_specific_settings": {
     "gecko": {
-      "id": "antigravity-operator@local",
+      "id": "antigravity-operator@vischock66.github.io",
       "strict_min_version": "140.0",
       "data_collection_permissions": {
         "required": ["none"]

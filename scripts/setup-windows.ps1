@@ -105,7 +105,7 @@ $chromeManifest = [ordered]@{
 }
 $chromeManifest | ConvertTo-Json -Depth 4 | Set-Content -Path $chromeManifestPath -Encoding UTF8
 
-$firefoxIds = @('antigravity-operator@local') + ($ExtraFirefoxIds | Where-Object { $_ -and $_ -ne 'antigravity-operator@local' })
+$firefoxIds = @('antigravity-operator@vischock66.github.io') + ($ExtraFirefoxIds | Where-Object { $_ -and $_ -ne 'antigravity-operator@vischock66.github.io' })
 $firefoxManifestPath = Join-Path $ChromeHostDir 'com.antigravity.operator.firefox.json'
 $firefoxManifest = [ordered]@{
   name               = 'com.antigravity.operator'
