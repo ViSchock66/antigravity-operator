@@ -19,8 +19,3 @@ Usa estas herramientas del servidor MCP `antigravity-operator` para operar la se
 
 1. **Modo 1 (solo agente):** Para sitios públicos sin login donde el usuario no pidió ver la página, usa `engine: "playwright"` para no añadir pestañas visibles a Firefox.
 2. **Modo 2 (entrega al usuario):** Si el usuario pidió abrir o dejar pestañas abiertas en Firefox, **prohibido usar `engine: "playwright"`**: usa siempre `engine: "extension"` con `for_user: true` (o termina con `{ type: "handoff", active: true }` en `act`) para asegurar que queden en su ventana visible de Firefox.
-
-## Permanencia en Firefox
-
-Firefox Release estándar descarga los complementos cargados vía `about:debugging#/runtime/this-firefox` al cerrar completamente el navegador. Para hacerlo permanente en Firefox Release:
-- Ejecuta `node chrome-host/package-extensions.mjs` desde la raíz del repositorio para generar `dist/antigravity-operator-firefox.zip`, súbelo como complemento **no listado (unlisted / auto-distribución)** gratis en `addons.mozilla.org` e instala el `.xpi` firmado; o usa **Firefox Developer Edition** (`xpinstall.signatures.required = false`).

@@ -136,4 +136,3 @@ Write-Host ''
 Write-Host 'Listo. Siguientes pasos:' -ForegroundColor Cyan
 Write-Host "  - Chrome: abre chrome://extensions, activa Modo desarrollador -> Cargar descomprimida -> $(Join-Path $RepoRoot 'extension')"
 Write-Host "  - Firefox: abre about:debugging#/runtime/this-firefox -> Cargar complemento temporal -> $(Join-Path $RepoRoot 'firefox-extension\manifest.json')"
-Write-Host "    (o empaqueta con 'node chrome-host/package-extensions.mjs' para auto-distribución firmada en AMO)."

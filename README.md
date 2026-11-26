@@ -67,8 +67,7 @@ El script realiza automáticamente:
 3. Gracias a la clave pública fija en `extension/manifest.json`, Chrome asignará el ID determinista `mhngmnghfkmoanmmmcihaamfjcegkicj`, ya autorizado en el Native Messaging Host.
 
 ### 3. Cargar la extensión en Firefox (opcional, para sesiones reales)
-- **Temporal (pruebas / Developer Edition):** abre `about:debugging#/runtime/this-firefox` → **Cargar complemento temporal…** → selecciona `firefox-extension/manifest.json`.
-- **Permanente en Firefox Release:** ejecuta `node chrome-host/package-extensions.mjs` para generar `dist/antigravity-operator-firefox.zip` (con rutas POSIX `/`), súbelo gratis como complemento **no listado (auto-distribución)** en `addons.mozilla.org` e instala el `.xpi` firmado. Si usas un Gecko ID personalizado, pásalo al setup con `.\scripts\setup-windows.ps1 -ExtraFirefoxIds "tu-id@ejemplo.local"`.
+- Abre `about:debugging#/runtime/this-firefox` → **Cargar complemento temporal…** → selecciona `firefox-extension/manifest.json`. *(Próximamente se publicará la extensión firmada oficial para instalación permanente en Firefox.)*
 
 ### 4. Conectar a tu cliente MCP (`stdio`)
 Agrega el servidor en la configuración MCP de tu cliente (Claude Desktop, Cursor, VS Code, Claude Code, Gemini CLI, Antigravity o `PC-Operator-MCP`):
