@@ -135,4 +135,4 @@ if (-not $SkipRegistry) {
 Write-Host ''
 Write-Host 'Listo. Siguientes pasos:' -ForegroundColor Cyan
 Write-Host "  - Chrome: abre chrome://extensions, activa Modo desarrollador -> Cargar descomprimida -> $(Join-Path $RepoRoot 'extension')"
-Write-Host "  - Firefox: abre about:debugging#/runtime/this-firefox -> Cargar complemento temporal -> $(Join-Path $RepoRoot 'firefox-extension\manifest.json')"
+Write-Host "  - Firefox (instalación permanente): instala el complemento oficial desde https://addons.mozilla.org/firefox/addon/antigravity-operator-mcp/"
