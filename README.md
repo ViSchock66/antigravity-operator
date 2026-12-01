@@ -68,7 +68,7 @@ El script realiza automáticamente:
 4. *(Al actualizar desde una versión anterior)* Pulsa el botón **Recargar** (↻) en `chrome://extensions` para aplicar nuevos permisos como `tabGroups`.
 
 ### 3. Instalar la extensión en Firefox (opcional, para sesiones reales)
-1. Instala el complemento oficial firmado desde **[Mozilla Add-ons (AMO) — Antigravity Operator MCP](https://addons.mozilla.org/firefox/addon/antigravity-operator-mcp/)** (`antigravity-operator@vischock66.github.io`) con 1 clic (instalación permanente).
+1. Instala el complemento oficial firmado (**v1.1.1**, aprobado y publicado con soporte nativo `tabGroups` para Firefox 140+) desde **[Mozilla Add-ons (AMO) — Antigravity Operator MCP](https://addons.mozilla.org/firefox/addon/antigravity-operator-mcp/)** (`antigravity-operator@vischock66.github.io`) con 1 clic (instalación permanente).
 2. Asegúrate de haber ejecutado `.\scripts\setup-windows.ps1` para que quede registrado el Native Messaging Host en Windows (`HKCU`).
 3. *(Solo para desarrollo local)* Si modificas `firefox-extension/`, también puedes cargarla temporalmente desde `about:debugging#/runtime/this-firefox` → **Cargar complemento temporal…** → `firefox-extension/manifest.json`.
 
