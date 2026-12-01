@@ -334,6 +334,7 @@ async function takeSnapshot(tabId, opts = {}) {
     tab: {
       id: tab.id,
       windowId: tab.windowId,
+      groupId: tab.groupId ?? -1,
       active: tab.active,
       title: dom?.title || tab.title || '',
       url: dom?.url || tab.url || '',
@@ -588,6 +589,138 @@ async function ensureTabWindowVisible(tabId, activateTab = false) {
   } catch {}
 }
 
+const VALID_TAB_GROUP_COLORS = new Set(['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange']);
+const NO_DOM_ACT_TYPES = new Set(['group_tabs', 'ungroup_tabs', 'detach', 'handoff', 'reveal_tab', 'wait']);
+
+function normalizeGroupColor(color) {
+  if (color == null || color === '') return undefined;
+  let c = String(color).trim().toLowerCase();
+  if (c === 'gray') c = 'grey';
+  if (!VALID_TAB_GROUP_COLORS.has(c)) {
+    throw new Error(`Color de grupo inválido "${color}". Colores válidos: ${Array.from(VALID_TAB_GROUP_COLORS).join(', ')}.`);
+  }
+  return c;
+}
+
+function normalizeTabIds(raw) {
+  if (raw == null) return [];
+  const arr = Array.isArray(raw) ? raw : [raw];
+  const seen = new Set();
+  const out = [];
+  for (const item of arr) {
+    const n = Number(item);
+    if (Number.isInteger(n) && n >= 0 && !seen.has(n)) {
+      seen.add(n);
+      out.push(n);
+    }
+  }
+  return out;
+}
+
+function formatTabGroup(group) {
+  if (!group) return null;
+  return {
+    id: group.id,
+    title: group.title || '',
+    color: group.color || 'grey',
+    collapsed: Boolean(group.collapsed),
+    windowId: group.windowId
+  };
+}
+
+async function queryTabGroupsSafe(filter = {}) {
+  if (!browser.tabGroups?.query) return [];
+  try {
+    const groups = await browser.tabGroups.query(filter);
+    return (groups || []).map(formatTabGroup);
+  } catch {
+    return [];
+  }
+}
+
+async function executeGroupTabs(opts = {}, fallbackTabId = null) {
+  if (!browser.tabs?.group || !browser.tabGroups?.update) {
+    throw new Error('API browser.tabGroups no disponible. Verifica que Firefox sea 139+ y tenga instalada la versión 1.1.1 de Antigravity Operator.');
+  }
+  const rawTabIds = opts.tab_ids !== undefined ? opts.tab_ids : opts.tabIds;
+  let tabIds = normalizeTabIds(rawTabIds);
+  const rawGroupId = opts.group_id !== undefined ? opts.group_id : opts.groupId;
+  const existingGroupId = rawGroupId != null && Number.isInteger(Number(rawGroupId)) ? Number(rawGroupId) : null;
+  const rawWindowId = opts.window_id !== undefined ? opts.window_id : opts.windowId;
+  const windowId = rawWindowId != null && Number.isInteger(Number(rawWindowId)) ? Number(rawWindowId) : null;
+
+  if (tabIds.length === 0 && existingGroupId == null && fallbackTabId != null) {
+    tabIds = [fallbackTabId];
+  }
+  if (tabIds.length === 0 && existingGroupId == null) {
+    throw new Error('group_tabs requiere al menos un tab_id en tab_ids o un group_id existente.');
+  }
+
+  const color = normalizeGroupColor(opts.color);
+  let targetGroupId = existingGroupId;
+
+  if (tabIds.length > 0) {
+    const groupOpts = { tabIds };
+    if (existingGroupId != null) {
+      groupOpts.groupId = existingGroupId;
+    } else if (windowId != null) {
+      groupOpts.createProperties = { windowId };
+    }
+    targetGroupId = await browser.tabs.group(groupOpts);
+  }
+
+  const updateProps = {};
+  if (typeof opts.title === 'string') updateProps.title = opts.title;
+  if (color !== undefined) updateProps.color = color;
+  if (typeof opts.collapsed === 'boolean') updateProps.collapsed = opts.collapsed;
+
+  let group = null;
+  if (Object.keys(updateProps).length > 0) {
+    group = await browser.tabGroups.update(targetGroupId, updateProps);
+  } else if (browser.tabGroups?.get) {
+    group = await browser.tabGroups.get(targetGroupId);
+  }
+
+  const memberTabs = await browser.tabs.query({ groupId: targetGroupId }).catch(() => []);
+  return {
+    ok: true,
+    groupId: targetGroupId,
+    group: formatTabGroup(group),
+    tabIds: memberTabs.length > 0 ? memberTabs.map((t) => t.id) : tabIds
+  };
+}
+
+async function executeUngroupTabs(opts = {}, fallbackTabId = null) {
+  if (!browser.tabs?.ungroup) {
+    throw new Error('API browser.tabs.ungroup no disponible en esta versión de Firefox.');
+  }
+  const rawTabIds = opts.tab_ids !== undefined ? opts.tab_ids : opts.tabIds;
+  let tabIds = normalizeTabIds(rawTabIds);
+  const rawGroupId = opts.group_id !== undefined ? opts.group_id : opts.groupId;
+  const groupId = rawGroupId != null && Number.isInteger(Number(rawGroupId)) ? Number(rawGroupId) : null;
+
+  if (tabIds.length === 0 && groupId != null) {
+    const inGroup = await browser.tabs.query({ groupId });
+    tabIds = inGroup.map((t) => t.id);
+    if (tabIds.length === 0) {
+      return { ok: true, groupId, ungroupedTabIds: [] };
+    }
+  }
+  if (tabIds.length === 0 && fallbackTabId != null) {
+    tabIds = [fallbackTabId];
+  }
+  if (tabIds.length === 0) {
+    throw new Error('ungroup_tabs requiere tab_ids o group_id.');
+  }
+
+  await browser.tabs.ungroup(tabIds);
+  return {
+    ok: true,
+    ...(groupId != null ? { groupId } : {}),
+    ungroupedTabIds: tabIds
+  };
+}
+
 async function handleCommand(msg) {
   const { cmd, params = {} } = msg;
   const clientId = params.client_id || null;
@@ -595,20 +728,25 @@ async function handleCommand(msg) {
   switch (cmd) {
     case 'status': {
       const tabs = await browser.tabs.query({});
+      const tabGroups = await queryTabGroupsSafe();
       const scopedOwned = clientId
         ? Array.from(ownedTabs.entries()).filter(([, owner]) => owner === clientId).map(([id]) => id)
         : Array.from(ownedTabs.keys());
       return {
         extensionId: browser.runtime.id,
+        version: browser.runtime.getManifest().version,
         browser: 'firefox',
         nativeConnected,
         pipeConnected,
         lastError,
+        tabGroupsSupported: Boolean(browser.tabGroups?.update && browser.tabs?.group),
+        tabGroups,
         ownedTabIds: scopedOwned,
         allOwnedTabIds: Array.from(ownedTabs.keys()),
         tabs: tabs.map((t) => ({
           id: t.id,
           windowId: t.windowId,
+          groupId: t.groupId ?? -1,
           active: t.active,
           title: t.title || '',
           url: t.url || '',
@@ -616,6 +754,25 @@ async function handleCommand(msg) {
           ownerClientId: ownedTabs.get(t.id) || null
         }))
       };
+    }
+
+    case 'group_tabs': {
+      const action = String(params.action || 'group').toLowerCase();
+      if (action === 'list') {
+        return {
+          ok: true,
+          tabGroupsSupported: Boolean(browser.tabGroups?.update && browser.tabs?.group),
+          tabGroups: await queryTabGroupsSafe()
+        };
+      }
+      if (action === 'ungroup') {
+        return await executeUngroupTabs(params, params.tab_id ?? null);
+      }
+      return await executeGroupTabs(params, params.tab_id ?? null);
+    }
+
+    case 'ungroup_tabs': {
+      return await executeUngroupTabs(params, params.tab_id ?? null);
     }
 
     case 'open': {
@@ -651,10 +808,12 @@ async function handleCommand(msg) {
     }
 
     case 'act': {
+      const actions = Array.isArray(params.actions) ? params.actions : [];
+      const nonEmptyActions = actions.filter((a) => a && a.type);
+      const isNoDomBatch = nonEmptyActions.length > 0 && nonEmptyActions.every((a) => NO_DOM_ACT_TYPES.has(a.type));
       const tab = await resolveTargetTab(params.tab_id, clientId);
       const tabId = tab.id;
       return await withTabQueue(tabId, async () => {
-        const actions = Array.isArray(params.actions) ? params.actions : [];
         const results = [];
 
         for (const action of actions) {
@@ -673,15 +832,23 @@ async function handleCommand(msg) {
           } else if (action.type === 'handoff' || action.type === 'reveal_tab') {
             await ensureTabWindowVisible(tabId, Boolean(action.active));
             results.push({ type: action.type, ok: true, windowVisible: true });
+          } else if (action.type === 'group_tabs') {
+            const res = await executeGroupTabs(action, tabId);
+            results.push({ type: 'group_tabs', ...res });
+          } else if (action.type === 'ungroup_tabs') {
+            const res = await executeUngroupTabs(action, tabId);
+            results.push({ type: 'ungroup_tabs', ...res });
           } else {
             const r = await performDomAction(tabId, action);
             results.push({ type: action.type, ...r });
           }
         }
 
-        if ((params.wait_after_ms ?? 400) > 0) await sleep(params.wait_after_ms ?? 400);
+        if ((params.wait_after_ms ?? 400) > 0 && !isNoDomBatch) await sleep(params.wait_after_ms ?? 400);
 
-        const includeSnapshot = params.include_snapshot !== false;
+        const defaultIncludeSnapshot = !isNoDomBatch;
+        const includeSnapshot =
+          params.include_snapshot === undefined ? defaultIncludeSnapshot : Boolean(params.include_snapshot);
         const snapshot = includeSnapshot
           ? await takeSnapshot(tabId, {
               max_elements: params.max_elements ?? 50,

@@ -2,7 +2,7 @@
   "name": "antigravity-operator",
   "displayName": "Antigravity Operator",
   "description": "Operador unificado para Windows 11 (DXGI/UIA/DirectX con overlay vivo), Chrome y Firefox silenciosos en segundo plano con tus sesiones reales, y fallback headless privado con playwright-core.",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Revisa mis correos recientes en Gmail usando Chrome en segundo plano sin quitarme el foco",

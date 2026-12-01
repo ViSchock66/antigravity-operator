@@ -353,7 +353,6 @@ async function ensurePersonalBrowserConnected(bridge, { minimized = false } = {}
 }
 
 function createBrowserTools(prefix, label) {
-  const isChrome = prefix === 'chrome';
   const actEnum = [
     'click',
     'click_element',
@@ -371,43 +370,42 @@ function createBrowserTools(prefix, label) {
     'detach',
     'handoff',
     'reveal_tab',
-    ...(isChrome ? ['group_tabs', 'ungroup_tabs'] : [])
+    'group_tabs',
+    'ungroup_tabs'
   ];
-  const chromeGroupActionProps = isChrome
-    ? {
-        tab_ids: {
-          type: 'array',
-          items: { type: 'number' },
-          description: 'For group_tabs/ungroup_tabs: Chrome tab IDs to group or ungroup (defaults to target tab_id when omitted).'
-        },
-        group_id: {
-          type: 'number',
-          description: 'For group_tabs/ungroup_tabs: existing Chrome tab group ID to add tabs to, update, or ungroup.'
-        },
-        title: {
-          type: 'string',
-          description: 'For group_tabs: label shown on the native Chrome tab group.'
-        },
-        color: {
-          type: 'string',
-          enum: ['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'],
-          description: 'For group_tabs: native Chrome tab group color.'
-        },
-        collapsed: {
-          type: 'boolean',
-          description: 'For group_tabs: whether the Chrome tab group should be collapsed.'
-        },
-        window_id: {
-          type: 'number',
-          description: 'For group_tabs: optional target Chrome windowId when creating a new group.'
-        }
-      }
-    : {};
+  const groupActionProps = {
+    tab_ids: {
+      type: 'array',
+      items: { type: 'number' },
+      description: `For group_tabs/ungroup_tabs: ${label} tab IDs to group or ungroup (defaults to target tab_id when omitted).`
+    },
+    group_id: {
+      type: 'number',
+      description: `For group_tabs/ungroup_tabs: existing ${label} tab group ID to add tabs to, update, or ungroup.`
+    },
+    title: {
+      type: 'string',
+      description: `For group_tabs: label shown on the native ${label} tab group.`
+    },
+    color: {
+      type: 'string',
+      enum: ['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'],
+      description: `For group_tabs: native ${label} tab group color.`
+    },
+    collapsed: {
+      type: 'boolean',
+      description: `For group_tabs: whether the ${label} tab group should be collapsed.`
+    },
+    window_id: {
+      type: 'number',
+      description: `For group_tabs: optional target ${label} windowId when creating a new group.`
+    }
+  };
 
-  const tools = [
+  return [
     {
       name: `operator_${prefix}_status`,
-      description: `Check ${label} extension bridge and private Playwright headless fallback status, listing open tabs${isChrome ? ' and native tab groups' : ''} without stealing focus.`,
+      description: `Check ${label} extension bridge and private Playwright headless fallback status, listing open tabs and native tab groups without stealing focus.`,
       inputSchema: { type: 'object', properties: {} }
     },
     {
@@ -463,7 +461,7 @@ function createBrowserTools(prefix, label) {
     },
     {
       name: `operator_${prefix}_act`,
-      description: `Execute a batch of actions (click, click_element, click_selector, click_text, type, upload_file, handle_dialog, set_download_dir, key, scroll, navigate, wait, eval, detach, handoff, reveal_tab${isChrome ? ', group_tabs, ungroup_tabs' : ''}) in a ${label} or Playwright tab and return an updated DOM/visual snapshot.`,
+      description: `Execute a batch of actions (click, click_element, click_selector, click_text, type, upload_file, handle_dialog, set_download_dir, key, scroll, navigate, wait, eval, detach, handoff, reveal_tab, group_tabs, ungroup_tabs) in a ${label} or Playwright tab and return an updated DOM/visual snapshot.`,
       inputSchema: {
         type: 'object',
         required: ['actions'],
@@ -509,7 +507,7 @@ function createBrowserTools(prefix, label) {
                 ms: { type: 'number' },
                 wait_ms: { type: 'number' },
                 script: { type: 'string' },
-                ...chromeGroupActionProps
+                ...groupActionProps
               }
             }
           },
@@ -550,14 +548,11 @@ function createBrowserTools(prefix, label) {
           force: { type: 'boolean', default: false }
         }
       }
-    }
-  ];
-
-  if (isChrome) {
-    tools.push({
-      name: 'operator_chrome_group_tabs',
+    },
+    {
+      name: `operator_${prefix}_group_tabs`,
       description:
-        'Create, name, color, collapse/expand, list, or ungroup native Chrome tab groups 100% silently in the background (no focus stealing, no physical mouse, no debugger banner).',
+        `Create, name, color, collapse/expand, list, or ungroup native ${label} tab groups 100% silently in the background (no focus stealing, no physical mouse, no debugger banner).`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -565,25 +560,25 @@ function createBrowserTools(prefix, label) {
             type: 'string',
             enum: ['group', 'update', 'ungroup', 'list'],
             default: 'group',
-            description: 'group creates a new group or adds tab_ids to group_id (and applies title/color/collapsed); update modifies an existing group_id; ungroup removes tab_ids or all tabs in group_id from their group; list returns existing Chrome tab groups.'
+            description: `group creates a new group or adds tab_ids to group_id (and applies title/color/collapsed); update modifies an existing group_id; ungroup removes tab_ids or all tabs in group_id from their group; list returns existing ${label} tab groups.`
           },
           tab_ids: {
             type: 'array',
             items: { type: 'number' },
-            description: 'Chrome tab IDs to group or ungroup.'
+            description: `${label} tab IDs to group or ungroup.`
           },
           group_id: {
             type: 'number',
-            description: 'Existing Chrome tab group ID to add tabs to, update, or ungroup.'
+            description: `Existing ${label} tab group ID to add tabs to, update, or ungroup.`
           },
           title: {
             type: 'string',
-            description: 'Name/label displayed on the Chrome tab group.'
+            description: `Name/label displayed on the ${label} tab group.`
           },
           color: {
             type: 'string',
             enum: ['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'],
-            description: 'Native Chrome tab group color.'
+            description: `Native ${label} tab group color.`
           },
           collapsed: {
             type: 'boolean',
@@ -591,14 +586,12 @@ function createBrowserTools(prefix, label) {
           },
           window_id: {
             type: 'number',
-            description: 'Optional Chrome windowId when creating a new group.'
+            description: `Optional ${label} windowId when creating a new group.`
           }
         }
       }
-    });
-  }
-
-  return tools;
+    }
+  ];
 }
 
 const TOOLS = [
@@ -1212,12 +1205,12 @@ stdinRl.on('line', async (line) => {
         result: {
           protocolVersion: params?.protocolVersion || '2024-11-05',
           capabilities: { tools: {} },
-          serverInfo: { name: 'antigravity-operator', version: '1.1.0' },
+          serverInfo: { name: 'antigravity-operator', version: '1.1.1' },
           instructions: [
             'Antigravity Operator (Windows Desktop + Chrome/Firefox + Playwright fallback):',
             '- Browser Mode 1 (silent background research): use engine="playwright" for public sites without login (close your tabs when done), or engine="extension" with active=false, for_user=false for logged-in personal sessions.',
             '- Browser Mode 2 (user handoff / leaving tabs open for the user): ALWAYS use engine="extension" with for_user=true (NEVER playwright). On multi-step flows, prepare with active=false and finish with for_user=true or action {type:"handoff", active:true} to ensure visible window and detach Chrome debugger banner.',
-            '- Chrome native tab groups: use operator_chrome_group_tabs (or actions group_tabs / ungroup_tabs inside operator_chrome_act) to create, name, color, collapse, list, or ungroup Chrome tab groups 100% silently without stealing focus or attaching the debugger.',
+            '- Native tab groups (Chrome & Firefox): use operator_chrome_group_tabs / operator_firefox_group_tabs (or actions group_tabs / ungroup_tabs inside act) to create, name, color, collapse, list, or ungroup tab groups 100% silently without stealing focus or attaching the debugger.',
             '- Track and pass your own tab_id; never pass force=true to close_tab unless explicitly asked. Do not bypass chrome://* or about:* restrictions via desktop_act.',
             '- Desktop apps: prefer focus-free UI Automation first (operator_desktop_list_windows -> operator_desktop_ui_tree -> operator_desktop_ui_action with allow_mouse_fallback=false). Use operator_desktop_act (coord_space="image") only for visual/canvas/3D UI or when physical input is explicitly needed. Stop immediately if status="aborted".'
           ].join('\n')

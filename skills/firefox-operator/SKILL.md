@@ -7,12 +7,13 @@ description: Silenciosa automatización de Mozilla Firefox personal vía WebExte
 
 Usa estas herramientas del servidor MCP `antigravity-operator` para operar la sesión real de Firefox del usuario en segundo plano o entregarle pestañas listas para interactuar:
 
-- `operator_firefox_status`: Verifica la extensión **Antigravity Operator** de Firefox (`com.antigravity.operator`), lista las pestañas abiertas y muestra el estado del fallback `playwright-core`.
+- `operator_firefox_status`: Verifica la extensión **Antigravity Operator** de Firefox (`com.antigravity.operator`), lista las pestañas abiertas (con `groupId`), los grupos nativos (`tabGroups`) y el estado del fallback `playwright-core`.
 - `operator_firefox_open`: Abre una URL en Firefox.
   - **Modo 1 (Trabajo interno del agente):** `active: false`, `for_user: false`. Usa `engine: "auto"` o `"playwright"` para sitios públicos sin login y `engine: "extension"` para sesión real (auto-lanza Firefox minimizado si estaba cerrado).
   - **Modo 2 (Entrega / Handoff al usuario):** pasa `for_user: true` (fuerza `engine: "extension"`, **nunca `playwright`**), abre en la ventana principal visible (restaurándola si estaba minimizada con `ensure_window_visible: true`) para que el usuario pueda interactuar directamente.
 - `operator_firefox_snapshot`: Lee elementos interactivos (incluidos iframes same-origin), texto y captura JPEG de una pestaña sin robar foco.
-- `operator_firefox_act`: Ejecuta lotes de acciones DOM (`click`, `click_element`, `click_selector`, `click_text`, `type`, `key`, `scroll`, `navigate`, `wait`, `eval`, `handoff`, `reveal_tab`) y devuelve snapshot actualizado. Soporta `for_user: true`, `ensure_window_visible: true` y `active: true` para la entrega final. Nota: `upload_file` local requiere Chrome CDP o `engine: "playwright"`.
+- `operator_firefox_act`: Ejecuta lotes de acciones (`click`, `click_element`, `click_selector`, `click_text`, `type`, `key`, `scroll`, `navigate`, `wait`, `eval`, `handoff`, `reveal_tab`, `group_tabs`, `ungroup_tabs`) y devuelve snapshot actualizado. Soporta `for_user: true`, `ensure_window_visible: true` y `active: true` para la entrega final. Nota: `upload_file` local requiere Chrome CDP o `engine: "playwright"`.
+- `operator_firefox_group_tabs`: Crea, nombra, colorea (`grey`, `blue`, `red`, `yellow`, `green`, `pink`, `purple`, `cyan`, `orange`), colapsa/expande, lista o desagrupa grupos nativos de pestañas en Firefox 140+ **100 % en silencio** (sin tocar el mouse ni robar foco).
 - `operator_firefox_close_tab`: Cierra únicamente pestañas creadas por tu sesión del agente (el broker compartido aísla `ownedTabs` por sesión; prohibido pasar `force: true` salvo orden explícita).
 
 ## Modos de operación

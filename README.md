@@ -1,4 +1,4 @@
-# Antigravity Operator (`v1.1.0`)
+# Antigravity Operator (`v1.1.1`)
 
 Servidor **MCP (`stdio` JSON-RPC) 100% standalone en Node.js** para **Windows 10/11** que unifica automatización de **escritorio Windows / UI Automation / DirectX 3D**, operación silenciosa sobre tus sesiones reales de **Google Chrome** y **Mozilla Firefox** (vía Native Messaging), y un motor **Playwright headless privado** como respaldo aislado.
 
@@ -13,7 +13,7 @@ Funciona con **cualquier cliente MCP compatible con `stdio`** (**[PC-Operator-MC
 
 ```text
 Cualquier Cliente MCP (N × MCP stdio JSON-RPC)
-  └─ server/index.mjs (18 herramientas MCP, sesión aislada clientId)
+  └─ server/index.mjs (19 herramientas MCP, sesión aislada clientId)
        ├─ Desktop / 3D ──► native/DesktopDriver.exe (auto-compilado desde DesktopDriver.cs, arranque lazy --daemon)
        │                     └─ DXGI Desktop Duplication / PrintWindow / GDI / UI Automation / SendInput + HUD Overlay
        ├─ Broker IPC ────► server/pipe-broker.mjs (\\.\pipe\antigravity-operator-broker, cola por tab y aislamiento ownedTabs)
@@ -26,14 +26,14 @@ Cualquier Cliente MCP (N × MCP stdio JSON-RPC)
 
 | Ruta | Propósito |
 | --- | --- |
-| [plugin.json](plugin.json) | Metadatos y versión del paquete (`1.1.0`, también usable como plugin de Antigravity). |
+| [plugin.json](plugin.json) | Metadatos y versión del paquete (`1.1.1`, también usable como plugin de Antigravity). |
 | [mcp_config.example.json](mcp_config.example.json) | Plantilla `mcpServers` portable para conectar cualquier cliente MCP `stdio`. |
 | [scripts/setup-windows.ps1](scripts/setup-windows.ps1) | Instalador en 1 paso para Windows 10/11 (dependencias npm, compilación C#, manifiestos y registro HKCU). |
-| [server/index.mjs](server/index.mjs) | Servidor MCP `stdio` con las 18 herramientas, auto-compilación y arranque lazy de `DesktopDriver.exe`, cliente del broker y enrutamiento `engine`. |
+| [server/index.mjs](server/index.mjs) | Servidor MCP `stdio` con las 19 herramientas, auto-compilación y arranque lazy de `DesktopDriver.exe`, cliente del broker y enrutamiento `engine`. |
 | [server/pipe-broker.mjs](server/pipe-broker.mjs) | Broker compartido multi-agente que hospeda los named pipes de Chrome/Firefox, serializa acciones por pestaña y aísla `ownedTabs` por `clientId`. |
 | [server/playwright-fallback.mjs](server/playwright-fallback.mjs) | Motor headless privado con `playwright-core` (`tabId >= 900000`), soporte multi-iframe/OOPIF (incluidos bordes/padding), uploads, diálogos y descargas aisladas por sesión. |
 | [extension/](extension/manifest.json) | Extensión Chrome MV3 (`chrome.debugger` CDP + `chrome.scripting` para OOPIFs cross-origin, `chrome.tabGroups` silencioso y aislamiento por `client_id`). |
-| [firefox-extension/](firefox-extension/manifest.json) | WebExtension Firefox MV2 (`tabs.executeScript` + same-origin iframes y aislamiento por `client_id`). |
+| [firefox-extension/](firefox-extension/manifest.json) | WebExtension Firefox MV2 (`tabs.executeScript` + same-origin iframes, `browser.tabGroups` silencioso en Firefox 140+ y aislamiento por `client_id`). |
 | [chrome-host/](chrome-host/native-host.mjs) | Host de Native Messaging para Chrome/Firefox, plantillas `*.example.json` y empaquetador ZIP POSIX (`package-extensions.mjs`). |
 | [native/DesktopDriver.cs](native/DesktopDriver.cs) | Driver nativo C# compilable con `csc.exe` integrado en Windows (DXGI, PrintWindow, UI Automation sin robo de foco, `SendInput` con scan codes y overlay con kill-switch). |
 | [rules/AGENTS.md](rules/AGENTS.md) | Reglas de operación y convivencia multi-agente. |
@@ -88,7 +88,7 @@ Agrega el servidor en la configuración MCP de tu cliente (Claude Desktop, Curso
 
 ---
 
-## Inventario de Herramientas MCP (18)
+## Inventario de Herramientas MCP (19)
 
 ### Escritorio Windows, UI Automation y DirectX (`7`)
 - `operator_desktop_screenshot` — Captura GPU vía DXGI Desktop Duplication, `PrintWindow` por `hwnd` o GDI sin robar foco.
@@ -99,13 +99,13 @@ Agrega el servidor en la configuración MCP de tu cliente (Claude Desktop, Curso
 - `operator_desktop_ui_action` — Interacción UIA sin mover el cursor (`click`, `invoke`, `toggle`, `select`, `set_value`, `type`, `focus`; `allow_mouse_fallback: false` por defecto).
 - `operator_desktop_overlay` — Controla el HUD/cursor flotante (excluido de capturas vía `WDA_EXCLUDEFROMCAPTURE`) y el kill-switch global (`Ctrl+Shift+Backspace` o `Pause`).
 
-### Chrome (`6`) y Firefox (`5`)
+### Chrome (`6`) y Firefox (`6`)
 Para cada navegador (`chrome` / `firefox`):
-- `operator_<nav>_status` — Estado del puente Native Messaging, versión de extensión, disponibilidad de `playwrightFallback`, pestañas abiertas (y grupos nativos `tabGroups` en Chrome).
+- `operator_<nav>_status` — Estado del puente Native Messaging, versión de extensión, disponibilidad de `playwrightFallback`, pestañas abiertas (con `groupId`) y grupos nativos (`tabGroups`).
 - `operator_<nav>_open` — Abre una URL (`active: false` en segundo plano por defecto; pasa `for_user: true` para forzar `engine: "extension"`, asegurar ventana visible con `ensure_window_visible` y hacer `detach` limpio al entregarla al usuario) y devuelve snapshot DOM + JPEG inline.
 - `operator_<nav>_snapshot` — Lee elementos interactivos (incluyendo iframes/OOPIFs), texto y captura sin enfocar la pestaña.
-- `operator_<nav>_act` — Lotes (`click`, `click_element`, `click_selector`, `click_text`, `type`, `upload_file`, `handle_dialog`, `set_download_dir`, `key`, `scroll`, `navigate`, `wait`, `eval`, `detach`, `handoff`, `reveal_tab`; más `group_tabs` y `ungroup_tabs` en Chrome) en un solo round-trip.
-- `operator_chrome_group_tabs` *(solo Chrome)* — Crea, nombra, colorea (`grey`, `blue`, `red`, `yellow`, `green`, `pink`, `purple`, `cyan`, `orange`), colapsa/expande, lista o desagrupa grupos nativos de pestañas 100 % en silencio (sin foco ni banner de depuración).
+- `operator_<nav>_act` — Lotes (`click`, `click_element`, `click_selector`, `click_text`, `type`, `upload_file`, `handle_dialog`, `set_download_dir`, `key`, `scroll`, `navigate`, `wait`, `eval`, `detach`, `handoff`, `reveal_tab`, `group_tabs`, `ungroup_tabs`) en un solo round-trip.
+- `operator_<nav>_group_tabs` — Crea, nombra, colorea (`grey`, `blue`, `red`, `yellow`, `green`, `pink`, `purple`, `cyan`, `orange`), colapsa/expande, lista o desagrupa grupos nativos de pestañas 100 % en silencio (sin foco ni banner de depuración).
 - `operator_<nav>_close_tab` — Cierra únicamente pestañas creadas por tu sesión del agente (`owned: true`; requiere `force: true` explícito para pestañas externas).
 
 ---
