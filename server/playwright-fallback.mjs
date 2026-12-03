@@ -2,6 +2,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
+import { collectUltraFrame } from '../shared/ultra-dom.mjs';
 
 const BROWSER_CANDIDATES = [
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
@@ -180,8 +181,9 @@ export class PlaywrightFallbackEngine {
           break;
         }
         case 'click_element': {
-          const item = entry.lastElements.find((e) => e.index === action.index);
-          if (!item) throw new Error(`Elemento index=${action.index} no encontrado en último snapshot Playwright.`);
+          const idx = typeof action.index === 'number' ? action.index : action.ref;
+          const item = entry.lastElements.find((e) => e.index === idx);
+          if (!item) throw new Error(`Elemento index=${idx} no encontrado en último snapshot Playwright.`);
           await page.mouse.click(item.cx, item.cy, {
             button: action.button || 'left',
             clickCount: action.click_count || 1
@@ -217,9 +219,10 @@ export class PlaywrightFallbackEngine {
             }
             await page.keyboard.insertText(String(action.text ?? ''));
           } else {
-            if (typeof action.index === 'number') {
-              const item = entry.lastElements.find((e) => e.index === action.index);
-              if (!item) throw new Error(`Elemento index=${action.index} no encontrado.`);
+            if (typeof action.index === 'number' || typeof action.ref === 'number') {
+              const idx = typeof action.index === 'number' ? action.index : action.ref;
+              const item = entry.lastElements.find((e) => e.index === idx);
+              if (!item) throw new Error(`Elemento index=${idx} no encontrado.`);
               await page.mouse.click(item.cx, item.cy);
             }
             if (action.clear) {
@@ -395,11 +398,17 @@ export class PlaywrightFallbackEngine {
     const maxElements = opts.max_elements ?? 50;
     const maxTextChars = opts.max_text_chars ?? 4000;
     const includeScreenshot = opts.include_screenshot !== false;
+    const viewportOnly = opts.viewport_only !== false;
     const quality = opts.quality ?? 70;
 
     const elements = [];
+    const blocks = [];
     const textParts = [];
     const frames = page.frames();
+    let scrollHeight = 0;
+    let hasOpaqueVisuals = false;
+    let aboveViewport = 0;
+    let belowViewport = 0;
 
     for (let fIdx = 0; fIdx < frames.length; fIdx++) {
       const frame = frames[fIdx];
@@ -412,59 +421,26 @@ export class PlaywrightFallbackEngine {
       }
 
       try {
-        const frameData = await frame.evaluate(
-          ({ remaining, txtLimit }) => {
-            const vw = window.innerWidth || document.documentElement.clientWidth || 0;
-            const vh = window.innerHeight || document.documentElement.clientHeight || 0;
-            const selector =
-              'a[href], button, input, textarea, select, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="checkbox"], [role="textbox"], [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
-            const nodes = Array.from(document.querySelectorAll(selector));
-            const items = [];
-            for (const el of nodes) {
-              if (items.length >= remaining) break;
-              const style = window.getComputedStyle(el);
-              if (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity || '1') === 0) continue;
-              const rect = el.getBoundingClientRect();
-              const isFile = el.tagName === 'INPUT' && el.getAttribute('type') === 'file';
-              if (!isFile && (rect.width < 4 || rect.height < 4)) continue;
-              const label = (
-                el.innerText ||
-                el.textContent ||
-                el.value ||
-                el.getAttribute('aria-label') ||
-                el.getAttribute('placeholder') ||
-                el.getAttribute('title') ||
-                (isFile ? 'Subir archivo' : '')
-              )
-                .replace(/\s+/g, ' ')
-                .trim()
-                .slice(0, 120);
-              if (!label && !['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) continue;
-              items.push({
-                tag: el.tagName.toLowerCase(),
-                type: el.getAttribute('type') || undefined,
-                role: el.getAttribute('role') || undefined,
-                text: label,
-                ariaLabel: el.getAttribute('aria-label') || undefined,
-                placeholder: el.getAttribute('placeholder') || undefined,
-                href: el.tagName === 'A' ? (el.getAttribute('href') || '').slice(0, 200) : undefined,
-                cx: Math.round(rect.left + rect.width / 2),
-                cy: Math.round(rect.top + rect.height / 2),
-                rect: {
-                  x: Math.round(rect.left),
-                  y: Math.round(rect.top),
-                  w: Math.round(rect.width),
-                  h: Math.round(rect.height)
-                }
-              });
-            }
-            const bodyText = (document.body?.innerText || '').replace(/\n{3,}/g, '\n\n').trim().slice(0, txtLimit);
-            return { vw, vh, scrollY: Math.round(window.scrollY || 0), items, bodyText };
-          },
-          { remaining: Math.max(0, maxElements - elements.length), txtLimit: maxTextChars }
-        );
+        const frameData = await frame.evaluate(collectUltraFrame, {
+          maxElements: Math.max(0, maxElements - elements.length),
+          maxTextChars,
+          viewportOnly,
+          includeHeadings: true,
+          collectSameOriginIframes: false
+        });
+        if (!frameData) continue;
 
-        for (const it of frameData.items) {
+        if (fIdx === 0) {
+          scrollHeight = frameData.scrollHeight ?? 0;
+          hasOpaqueVisuals = Boolean(frameData.hasOpaqueVisuals);
+        } else if (frameData.hasOpaqueVisuals) {
+          hasOpaqueVisuals = true;
+        }
+        aboveViewport += frameData.aboveViewport ?? 0;
+        belowViewport += frameData.belowViewport ?? 0;
+
+        const baseOffset = elements.length;
+        for (const it of frameData.elements || []) {
           if (elements.length >= maxElements) break;
           elements.push({
             index: elements.length,
@@ -480,8 +456,19 @@ export class PlaywrightFallbackEngine {
             }
           });
         }
-        if (frameData.bodyText) {
-          textParts.push(fIdx > 0 ? `[iframe ${fIdx}] ${frameData.bodyText}` : frameData.bodyText);
+        for (const blk of frameData.blocks || []) {
+          if (blocks.length >= 320) break;
+          if (blk.kind === 'el') {
+            const mappedIdx = baseOffset + blk.elIdx;
+            if (mappedIdx < elements.length) {
+              blocks.push({ ...blk, elIdx: mappedIdx, ...(fIdx > 0 ? { frameIndex: fIdx } : {}) });
+            }
+          } else {
+            blocks.push({ ...blk, ...(fIdx > 0 ? { frameIndex: fIdx } : {}) });
+          }
+        }
+        if (frameData.text) {
+          textParts.push(fIdx > 0 ? `[iframe ${fIdx}] ${frameData.text}` : frameData.text);
         }
       } catch {}
     }
@@ -509,6 +496,11 @@ export class PlaywrightFallbackEngine {
       },
       viewport: page.viewportSize(),
       scrollY: await page.evaluate(() => Math.round(window.scrollY || 0)).catch(() => 0),
+      scrollHeight,
+      hasOpaqueVisuals,
+      aboveViewport,
+      belowViewport,
+      blocks,
       elements,
       text: textParts.join('\n\n').slice(0, maxTextChars),
       recentDialogs: entry.dialogs.slice(-5),

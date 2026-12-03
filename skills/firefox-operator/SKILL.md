@@ -20,3 +20,4 @@ Usa estas herramientas del servidor MCP `antigravity-operator` para operar la se
 
 1. **Modo 1 (solo agente):** Para sitios públicos sin login donde el usuario no pidió ver la página, usa `engine: "playwright"` para no añadir pestañas visibles a Firefox.
 2. **Modo 2 (entrega al usuario):** Si el usuario pidió abrir o dejar pestañas abiertas en Firefox, **prohibido usar `engine: "playwright"`**: usa siempre `engine: "extension"` con `for_user: true` (o termina con `{ type: "handoff", active: true }` en `act`) para asegurar que queden en su ventana visible de Firefox.
+3. **Modo Ultra-Token (`format: "auto"` por defecto):** devuelve Markdown numerado (`[N]` usable como `ref`/`index`), `viewport_only: true`, sin screenshot por defecto y con `diff` automático en `act`. Escala solo a captura visual en páginas `<canvas>`/opacas; pasa `format: "full"` o `include_screenshot: true` si necesitas JSON crudo o inspección visual.

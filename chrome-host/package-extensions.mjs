@@ -101,6 +101,24 @@ function zipFolder(srcDir, outZip) {
 const chromeZip = path.join(distDir, 'antigravity-operator-chrome.zip');
 const firefoxZip = path.join(distDir, 'antigravity-operator-firefox.zip');
 
+function syncSharedUltraDom() {
+  const sharedPath = path.join(rootDir, 'shared', 'ultra-dom.mjs');
+  const raw = readFileSync(sharedPath, 'utf8');
+  const banner = '// AUTO-GENERATED from shared/ultra-dom.mjs — do not edit directly.\n';
+
+  // Chrome MV3 ESM module
+  writeFileSync(path.join(rootDir, 'extension', 'ultra-dom.js'), banner + raw, 'utf8');
+
+  // Firefox MV2 classic background script
+  const classic = raw.replace(/^export\s+function\s+collectUltraFrame/m, 'function collectUltraFrame');
+  writeFileSync(
+    path.join(rootDir, 'firefox-extension', 'ultra-dom.js'),
+    `${banner}${classic}\nglobalThis.collectUltraFrame = collectUltraFrame;\n`,
+    'utf8'
+  );
+}
+
+syncSharedUltraDom();
 zipFolder(path.join(rootDir, 'extension'), chromeZip);
 zipFolder(path.join(rootDir, 'firefox-extension'), firefoxZip);
 

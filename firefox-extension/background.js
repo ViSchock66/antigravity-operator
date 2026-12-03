@@ -204,87 +204,26 @@ async function showPageFeedback(tabId, statusText, point = null) {
   } catch {}
 }
 
-async function extractDomSnapshot(tabId, maxElements = 50, maxTextChars = 4000) {
-  const code = `(() => {
-    const MAX_EL = ${Number(maxElements) || 50};
-    const MAX_TXT = ${Number(maxTextChars) || 4000};
-    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
-    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
-    const selector = 'a[href], button, input, textarea, select, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="checkbox"], [role="textbox"], [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
-    const elements = [];
-    const textParts = [];
-
-    let nextFrameIndex = 0;
-    const collectFromDoc = (doc, offsetX, offsetY, frameIndex) => {
-      if (!doc || elements.length >= MAX_EL) return;
-      const win = doc.defaultView || window;
-      const nodes = Array.from(doc.querySelectorAll(selector));
-      for (const el of nodes) {
-        if (elements.length >= MAX_EL) break;
-        if (el.id && el.id.startsWith('__antigravity_op_')) continue;
-        const style = win.getComputedStyle(el);
-        if (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity || '1') === 0) continue;
-        const rect = el.getBoundingClientRect();
-        if (rect.width < 4 || rect.height < 4) continue;
-        const absX = Math.round(rect.left + offsetX);
-        const absY = Math.round(rect.top + offsetY);
-        if (absY + rect.height < 0 || absX + rect.width < 0 || absY > vh || absX > vw) continue;
-        const rawText = (el.innerText || el.textContent || el.value || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('title') || '').replace(/\\s+/g, ' ').trim();
-        const label = rawText.slice(0, 120);
-        if (!label && !['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) continue;
-
-        elements.push({
-          index: elements.length,
-          ...(frameIndex > 0 ? { frameIndex } : {}),
-          tag: el.tagName.toLowerCase(),
-          type: el.getAttribute('type') || undefined,
-          role: el.getAttribute('role') || undefined,
-          text: label,
-          ariaLabel: el.getAttribute('aria-label') || undefined,
-          placeholder: el.getAttribute('placeholder') || undefined,
-          href: el.tagName === 'A' ? (el.getAttribute('href') || '').slice(0, 200) : undefined,
-          cx: Math.round(absX + rect.width / 2),
-          cy: Math.round(absY + rect.height / 2),
-          rect: { x: absX, y: absY, w: Math.round(rect.width), h: Math.round(rect.height) }
-        });
-      }
-
-      const txt = (doc.body?.innerText || '').replace(/\\n{3,}/g, '\\n\\n').trim();
-      if (txt) textParts.push(frameIndex > 0 ? '[iframe ' + frameIndex + '] ' + txt : txt);
-
-      const iframes = Array.from(doc.querySelectorAll('iframe, frame'));
-      for (let i = 0; i < iframes.length; i++) {
-        try {
-          const fr = iframes[i];
-          const childDoc = fr.contentDocument;
-          if (!childDoc) continue;
-          const r = fr.getBoundingClientRect();
-          const cs = win.getComputedStyle(fr);
-          const bl = parseFloat(cs.borderLeftWidth) || 0;
-          const bt = parseFloat(cs.borderTopWidth) || 0;
-          const pl = parseFloat(cs.paddingLeft) || 0;
-          const pt = parseFloat(cs.paddingTop) || 0;
-          nextFrameIndex += 1;
-          collectFromDoc(childDoc, offsetX + r.left + bl + pl, offsetY + r.top + bt + pt, nextFrameIndex);
-        } catch {}
-      }
-    };
-
-    collectFromDoc(document, 0, 0, 0);
-
-    return {
-      url: location.href,
-      title: document.title,
-      viewport: { width: vw, height: vh },
-      scrollY: Math.round(window.scrollY || 0),
-      elements,
-      text: textParts.join('\\n\\n').slice(0, MAX_TXT)
-    };
-  })()`;
-
+async function extractDomSnapshot(tabId, maxElements = 50, maxTextChars = 4000, extraOpts = {}) {
+  const fn = globalThis.collectUltraFrame;
+  if (typeof fn !== 'function') {
+    throw new Error('collectUltraFrame no cargado en Firefox background.');
+  }
+  const opts = {
+    maxElements: Number(maxElements) || 50,
+    maxTextChars: Number(maxTextChars) || 4000,
+    viewportOnly: extraOpts.viewportOnly !== false,
+    includeHeadings: true,
+    collectSameOriginIframes: true
+  };
+  const code = `(${fn.toString()})(${JSON.stringify(opts)})`;
   const value = await runInTab(tabId, code);
-  lastElementMap.set(tabId, value?.elements || []);
-  return value || {};
+  const elements = (value?.elements || []).map((el, idx) => ({ index: idx, ...el }));
+  lastElementMap.set(tabId, elements);
+  return {
+    ...(value || {}),
+    elements
+  };
 }
 
 async function captureTabWithTimeout(tabId, quality = 70, timeoutMs = 4500) {
@@ -312,11 +251,12 @@ async function takeSnapshot(tabId, opts = {}) {
   const maxTextChars = opts.max_text_chars ?? 4000;
   const quality = opts.quality ?? 70;
   const includeScreenshot = opts.include_screenshot !== false;
+  const viewportOnly = opts.viewport_only !== false;
 
   let dom = null;
   let domError = null;
   try {
-    dom = await extractDomSnapshot(tabId, maxElements, maxTextChars);
+    dom = await extractDomSnapshot(tabId, maxElements, maxTextChars, { viewportOnly });
   } catch (err) {
     domError = err?.message || String(err);
   }
@@ -343,6 +283,11 @@ async function takeSnapshot(tabId, opts = {}) {
     },
     viewport: dom?.viewport || null,
     scrollY: dom?.scrollY ?? 0,
+    scrollHeight: dom?.scrollHeight ?? 0,
+    hasOpaqueVisuals: Boolean(dom?.hasOpaqueVisuals),
+    aboveViewport: dom?.aboveViewport ?? 0,
+    belowViewport: dom?.belowViewport ?? 0,
+    blocks: dom?.blocks || [],
     elements: dom?.elements || [],
     text: dom?.text || '',
     domError,
@@ -357,8 +302,9 @@ async function performDomAction(tabId, action) {
     throw new Error('upload_file requiere Chrome CDP (operator_chrome_act) o Playwright headless (engine="playwright").');
   }
 
-  const cached = action.type === 'click_element' && typeof action.index === 'number'
-    ? (lastElementMap.get(tabId) || []).find((e) => e.index === action.index)
+  const targetIdx = typeof action.index === 'number' ? action.index : (typeof action.ref === 'number' ? action.ref : null);
+  const cached = targetIdx !== null && (action.type === 'click_element' || action.type === 'type')
+    ? (lastElementMap.get(tabId) || []).find((e) => e.index === targetIdx)
     : null;
 
   const payload = JSON.stringify({ action, cached });
@@ -420,7 +366,17 @@ async function performDomAction(tabId, action) {
 
     const findTargetAcrossDocs = (act) => {
       const docs = getAllDocs(document);
-      if (typeof act.index === 'number' && cached) {
+      const refIdx = typeof act.index === 'number' ? act.index : (typeof act.ref === 'number' ? act.ref : null);
+      if (refIdx !== null && cached) {
+        if (cached.localRefId != null) {
+          const targetDoc = typeof cached.frameIndex === 'number'
+            ? docs.find((d) => d.frameIndex === cached.frameIndex)
+            : docs[0];
+          const refEl = targetDoc?.doc?.defaultView?.__agUltraRefs?.get?.(cached.localRefId)?.deref?.();
+          if (refEl && refEl.isConnected) {
+            return { el: refEl, offsetX: targetDoc.offsetX || 0, offsetY: targetDoc.offsetY || 0 };
+          }
+        }
         if (typeof cached.frameIndex === 'number') {
           const targetDoc = docs.find((d) => d.frameIndex === cached.frameIndex);
           if (targetDoc) {

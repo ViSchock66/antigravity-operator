@@ -1,3 +1,5 @@
+import { collectUltraFrame } from './ultra-dom.js';
+
 const NATIVE_HOST_NAME = 'com.antigravity.operator';
 const KEEPALIVE_ALARM = 'antigravity-operator-keepalive';
 const DEFAULT_AUTO_DETACH_MS = 60000;
@@ -524,68 +526,22 @@ async function evalInFrame(tabId, frame, fn, args = []) {
   return null;
 }
 
-function frameCollectSnapshot(maxEl, maxTxt) {
-  const vw = window.innerWidth || document.documentElement.clientWidth || 0;
-  const vh = window.innerHeight || document.documentElement.clientHeight || 0;
-
-  const isVisible = (el) => {
-    const style = window.getComputedStyle(el);
-    if (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity || '1') === 0) return false;
-    const rect = el.getBoundingClientRect();
-    const isFile = el.tagName === 'INPUT' && el.getAttribute('type') === 'file';
-    if (!isFile && (rect.width < 4 || rect.height < 4)) return false;
-    if (!isFile && (rect.bottom < 0 || rect.right < 0 || rect.top > vh || rect.left > vw)) return false;
-    return true;
-  };
-
-  const selector = 'a[href], button, input, textarea, select, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="checkbox"], [role="textbox"], [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
-  const nodes = Array.from(document.querySelectorAll(selector));
-  const elements = [];
-  for (const el of nodes) {
-    if (elements.length >= maxEl) break;
-    if (el.id && el.id.startsWith('__antigravity_op_')) continue;
-    if (!isVisible(el)) continue;
-    const rect = el.getBoundingClientRect();
-    const isFile = el.tagName === 'INPUT' && el.getAttribute('type') === 'file';
-    const rawText = (el.innerText || el.textContent || el.value || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('title') || (isFile ? 'Subir archivo' : '')).replace(/\s+/g, ' ').trim();
-    const label = rawText.slice(0, 120);
-    if (!label && !['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) continue;
-
-    elements.push({
-      tag: el.tagName.toLowerCase(),
-      type: el.getAttribute('type') || undefined,
-      role: el.getAttribute('role') || undefined,
-      text: label,
-      ariaLabel: el.getAttribute('aria-label') || undefined,
-      placeholder: el.getAttribute('placeholder') || undefined,
-      href: el.tagName === 'A' ? (el.getAttribute('href') || '').slice(0, 200) : undefined,
-      cx: Math.round(rect.left + rect.width / 2),
-      cy: Math.round(rect.top + rect.height / 2),
-      rect: {
-        x: Math.round(rect.left),
-        y: Math.round(rect.top),
-        w: Math.round(rect.width),
-        h: Math.round(rect.height)
-      }
-    });
-  }
-
-  const bodyText = (document.body?.innerText || '').replace(/\n{3,}/g, '\n\n').trim().slice(0, maxTxt);
-  return {
-    url: location.href,
-    title: document.title,
-    viewport: { width: vw, height: vh },
-    scrollY: Math.round(window.scrollY || 0),
-    elements,
-    text: bodyText
-  };
-}
-
-async function extractDomSnapshot(tabId, maxElements = 50, maxTextChars = 4000) {
+async function extractDomSnapshot(tabId, maxElements = 50, maxTextChars = 4000, extraOpts = {}) {
   const frames = await listFramesWithContexts(tabId);
   const allElements = [];
+  const allBlocks = [];
   const textParts = [];
-  let topInfo = { url: '', title: '', viewport: null, scrollY: 0 };
+  const viewportOnly = extraOpts.viewportOnly !== false;
+  let topInfo = {
+    url: '',
+    title: '',
+    viewport: null,
+    scrollY: 0,
+    scrollHeight: 0,
+    hasOpaqueVisuals: false,
+    aboveViewport: 0,
+    belowViewport: 0
+  };
 
   for (let fIdx = 0; fIdx < frames.length; fIdx++) {
     const f = frames[fIdx];
@@ -593,7 +549,15 @@ async function extractDomSnapshot(tabId, maxElements = 50, maxTextChars = 4000) 
     const remaining = Math.max(0, (Number(maxElements) || 50) - allElements.length);
 
     try {
-      const val = await evalInFrame(tabId, f, frameCollectSnapshot, [remaining, Number(maxTextChars) || 4000]);
+      const val = await evalInFrame(tabId, f, collectUltraFrame, [
+        {
+          maxElements: remaining,
+          maxTextChars: Number(maxTextChars) || 4000,
+          viewportOnly,
+          includeHeadings: true,
+          collectSameOriginIframes: false
+        }
+      ]);
       if (!val) continue;
 
       if (f.isTop) {
@@ -601,10 +565,19 @@ async function extractDomSnapshot(tabId, maxElements = 50, maxTextChars = 4000) 
           url: val.url || '',
           title: val.title || '',
           viewport: val.viewport || null,
-          scrollY: val.scrollY ?? 0
+          scrollY: val.scrollY ?? 0,
+          scrollHeight: val.scrollHeight ?? 0,
+          hasOpaqueVisuals: Boolean(val.hasOpaqueVisuals),
+          aboveViewport: val.aboveViewport ?? 0,
+          belowViewport: val.belowViewport ?? 0
         };
+      } else {
+        if (val.hasOpaqueVisuals) topInfo.hasOpaqueVisuals = true;
+        topInfo.aboveViewport += val.aboveViewport ?? 0;
+        topInfo.belowViewport += val.belowViewport ?? 0;
       }
 
+      const baseOffset = allElements.length;
       for (const el of val.elements || []) {
         if (allElements.length >= (Number(maxElements) || 50)) break;
         allElements.push({
@@ -622,6 +595,18 @@ async function extractDomSnapshot(tabId, maxElements = 50, maxTextChars = 4000) 
         });
       }
 
+      for (const blk of val.blocks || []) {
+        if (allBlocks.length >= 320) break;
+        if (blk.kind === 'el') {
+          const mappedIdx = baseOffset + blk.elIdx;
+          if (mappedIdx < allElements.length) {
+            allBlocks.push({ ...blk, elIdx: mappedIdx, ...(f.isTop ? {} : { frameIndex: fIdx }) });
+          }
+        } else {
+          allBlocks.push({ ...blk, ...(f.isTop ? {} : { frameIndex: fIdx }) });
+        }
+      }
+
       if (val.text) {
         textParts.push(f.isTop ? val.text : `[iframe ${fIdx}] ${val.text}`);
       }
@@ -632,6 +617,7 @@ async function extractDomSnapshot(tabId, maxElements = 50, maxTextChars = 4000) 
   lastFrameList.set(tabId, frames);
   return {
     ...topInfo,
+    blocks: allBlocks,
     elements: allElements,
     text: textParts.join('\n\n').slice(0, Number(maxTextChars) || 4000)
   };
@@ -662,11 +648,12 @@ async function takeSnapshot(tabId, opts = {}) {
   const maxTextChars = opts.max_text_chars ?? 4000;
   const quality = opts.quality ?? 70;
   const includeScreenshot = opts.include_screenshot !== false;
+  const viewportOnly = opts.viewport_only !== false;
 
   let dom = null;
   let domError = null;
   try {
-    dom = await extractDomSnapshot(tabId, maxElements, maxTextChars);
+    dom = await extractDomSnapshot(tabId, maxElements, maxTextChars, { viewportOnly });
   } catch (err) {
     domError = err?.message || String(err);
   }
@@ -693,6 +680,11 @@ async function takeSnapshot(tabId, opts = {}) {
     },
     viewport: dom?.viewport || null,
     scrollY: dom?.scrollY ?? 0,
+    scrollHeight: dom?.scrollHeight ?? 0,
+    hasOpaqueVisuals: Boolean(dom?.hasOpaqueVisuals),
+    aboveViewport: dom?.aboveViewport ?? 0,
+    belowViewport: dom?.belowViewport ?? 0,
+    blocks: dom?.blocks || [],
     elements: dom?.elements || [],
     text: dom?.text || '',
     recentDialogs: (tabDialogs.get(tabId) || []).slice(-5),
@@ -946,18 +938,41 @@ function frameSubmitEnter(opts) {
 }
 
 async function resolveElementAcrossFrames(tabId, action) {
-  if (typeof action.index === 'number') {
+  const idx = typeof action.index === 'number' ? action.index : (typeof action.ref === 'number' ? action.ref : null);
+  if (idx !== null) {
     let list = lastElementMap.get(tabId);
     if (!list) {
       const snap = await extractDomSnapshot(tabId, 60, 500);
       list = snap.elements;
     }
-    const found = list.find((e) => e.index === action.index);
+    const found = list.find((e) => e.index === idx);
     if (!found) {
-      throw new Error(`Elemento index=${action.index} no encontrado en el último snapshot`);
+      throw new Error(`Elemento index=${idx} no encontrado en el último snapshot`);
     }
     const frames = lastFrameList.get(tabId) || [];
     const frame = frames[found.frameIndex ?? 0] || frames[0] || { isTop: true, offsetX: 0, offsetY: 0 };
+    if (found.localRefId != null) {
+      try {
+        const fresh = await evalInFrame(tabId, frame, (refId) => {
+          const el = window.__agUltraRefs?.get(refId)?.deref?.();
+          if (!el || !el.isConnected) return null;
+          el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          const r = el.getBoundingClientRect();
+          if (r.width < 2 && r.height < 2) return null;
+          return { lx: Math.round(r.left + r.width / 2), ly: Math.round(r.top + r.height / 2) };
+        }, [found.localRefId]);
+        if (fresh) {
+          return {
+            x: Math.round(fresh.lx + (frame.offsetX || 0)),
+            y: Math.round(fresh.ly + (frame.offsetY || 0)),
+            localX: fresh.lx,
+            localY: fresh.ly,
+            label: found.text,
+            frame
+          };
+        }
+      } catch {}
+    }
     return {
       x: found.cx,
       y: found.cy,
@@ -1386,7 +1401,7 @@ async function handleCommand(msg) {
                 await showPageFeedback(tabId, `Click DOM (${Math.round(target.x)}, ${Math.round(target.y)})`, { x: target.x, y: target.y });
                 const r = await evalInFrame(tabId, target.frame, frameDomClick, [{
                   selector: action.selector || null,
-                  text: typeof action.index === 'number' ? null : (action.text || null),
+                  text: (typeof action.index === 'number' || typeof action.ref === 'number') ? null : (action.text || null),
                   localX: target.localX,
                   localY: target.localY,
                   button: action.button || 'left',
@@ -1402,7 +1417,7 @@ async function handleCommand(msg) {
             case 'type': {
               let target = null;
               let targetFrame = null;
-              if (typeof action.index === 'number' || action.selector) {
+              if (typeof action.index === 'number' || typeof action.ref === 'number' || action.selector) {
                 target = await resolveElementAcrossFrames(tabId, action);
                 targetFrame = target.frame;
                 if (minimized) {

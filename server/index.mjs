@@ -6,6 +6,9 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { PlaywrightFallbackEngine } from './playwright-fallback.mjs';
+import { resolveFormatOptions, shouldAutoEscalateVisual, UltraStateStore } from './ultra-formatter.mjs';
+
+const ultraStore = new UltraStateStore();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -434,7 +437,25 @@ function createBrowserTools(prefix, label) {
             description: 'auto uses real browser extension first and falls back to private Playwright headless if disconnected; extension forces the user personal browser (auto-launches it if closed); playwright forces isolated headless engine (never use playwright when leaving tabs for the user).'
           },
           wait_ms: { type: 'number', default: 1000 },
-          include_screenshot: { type: 'boolean', default: true },
+          format: {
+            type: 'string',
+            enum: ['auto', 'ultra', 'full'],
+            default: 'auto',
+            description: 'auto (default): compact Ultra-Token Markdown (~400-900 tok, no screenshot) with automatic visual screenshot escalation on canvas/empty pages; ultra: strict Ultra-Token Markdown; full: complete raw JSON with pixel rects/selectors and screenshot by default.'
+          },
+          viewport_only: {
+            type: 'boolean',
+            description: 'Filter DOM elements to viewport (+150px margin). Defaults to true in auto/ultra mode.'
+          },
+          max_chars: {
+            type: 'number',
+            default: 3500,
+            description: 'Character budget for Ultra-Token Markdown output.'
+          },
+          include_screenshot: {
+            type: 'boolean',
+            description: 'Attach inline JPEG screenshot. Defaults to false in auto/ultra (auto-enabled on visual/canvas pages in auto) and true in full.'
+          },
           quality: { type: 'number', default: 70 },
           max_elements: { type: 'number', default: 45 },
           max_text_chars: { type: 'number', default: 4000 },
@@ -451,7 +472,25 @@ function createBrowserTools(prefix, label) {
         properties: {
           tab_id: { type: 'number', description: `Tab ID (extension tab or >=900000 Playwright fallback tab). Omit to use latest owned or active tab.` },
           engine: { type: 'string', enum: ['auto', 'extension', 'playwright'], default: 'auto' },
-          include_screenshot: { type: 'boolean', default: true },
+          format: {
+            type: 'string',
+            enum: ['auto', 'ultra', 'full'],
+            default: 'auto',
+            description: 'auto (default): compact Ultra-Token Markdown with automatic visual escalation; ultra: strict Ultra-Token Markdown; full: complete raw JSON with pixel rects and screenshot.'
+          },
+          viewport_only: {
+            type: 'boolean',
+            description: 'Filter DOM elements to viewport (+150px margin). Defaults to true in auto/ultra mode.'
+          },
+          max_chars: {
+            type: 'number',
+            default: 3500,
+            description: 'Character budget for Ultra-Token Markdown output.'
+          },
+          include_screenshot: {
+            type: 'boolean',
+            description: 'Attach inline JPEG screenshot. Defaults to false in auto/ultra and true in full.'
+          },
           quality: { type: 'number', default: 70 },
           max_elements: { type: 'number', default: 50 },
           max_text_chars: { type: 'number', default: 4000 },
@@ -483,6 +522,7 @@ function createBrowserTools(prefix, label) {
                 x: { type: 'number' },
                 y: { type: 'number' },
                 index: { type: 'number' },
+                ref: { type: 'number', description: 'Element reference ID [N] from Ultra-Token snapshot (alias of index).' },
                 selector: { type: 'string' },
                 text: { type: 'string' },
                 files: {
@@ -512,8 +552,30 @@ function createBrowserTools(prefix, label) {
             }
           },
           wait_after_ms: { type: 'number', default: 400 },
+          format: {
+            type: 'string',
+            enum: ['auto', 'ultra', 'full'],
+            default: 'auto',
+            description: 'auto (default): Ultra-Token Markdown / auto-diff; ultra: strict Ultra-Token Markdown; full: complete raw JSON + screenshot.'
+          },
+          diff: {
+            type: 'boolean',
+            description: 'In auto/ultra mode, return compact DOM diff when URL and scroll stay on the same view (default true). Set false to force full ultra snapshot.'
+          },
+          viewport_only: {
+            type: 'boolean',
+            description: 'Filter DOM elements to viewport (+150px margin). Defaults to true in auto/ultra mode.'
+          },
+          max_chars: {
+            type: 'number',
+            default: 3500,
+            description: 'Character budget for Ultra-Token Markdown output.'
+          },
           include_snapshot: { type: 'boolean', default: true },
-          include_screenshot: { type: 'boolean', default: true },
+          include_screenshot: {
+            type: 'boolean',
+            description: 'Attach inline JPEG screenshot. Defaults to false in auto/ultra and true in full.'
+          },
           quality: { type: 'number', default: 70 },
           max_elements: { type: 'number', default: 50 },
           max_text_chars: { type: 'number', default: 4000 },
@@ -1021,6 +1083,7 @@ async function handleBrowserTool(bridge, action, args) {
       }
     }
     case 'open': {
+      const fmt = resolveFormatOptions(args, false);
       const forUser = Boolean(args.for_user);
       const ensureVisible = Boolean(args.ensure_window_visible || forUser);
       const openParams = {
@@ -1029,25 +1092,39 @@ async function handleBrowserTool(bridge, action, args) {
         for_user: forUser,
         ensure_window_visible: ensureVisible,
         wait_ms: args.wait_ms ?? 1000,
-        include_screenshot: args.include_screenshot ?? true,
+        include_screenshot: fmt.includeScreenshot,
+        viewport_only: fmt.viewportOnly,
         quality: args.quality ?? 70,
         max_elements: args.max_elements ?? 45,
         max_text_chars: args.max_text_chars ?? 4000,
         detach: Boolean(args.detach || forUser),
         auto_detach_ms: args.auto_detach_ms ?? 60000
       };
+      const formatCtx = { ...fmt, isAct: false, ultraStore };
       if (requestedEngine === 'playwright') {
-        return await runPlaywrightCommand(() => pwFallback.open(openParams));
+        return await runPlaywrightCommand(async () => {
+          const res = await pwFallback.open(openParams);
+          return await maybeEscalateVisual(res, args, fmt, (tabId) =>
+            pwFallback.snapshot({ tab_id: tabId, include_screenshot: true, max_elements: 0, max_text_chars: 0, quality: openParams.quality })
+          );
+        }, formatCtx);
       }
       if (requestedEngine === 'extension') {
         await ensurePersonalBrowserConnected(bridge, {
           minimized: !ensureVisible && !openParams.active
         });
-        return await runBrowserCommand(bridge, 'open', openParams);
+        return await runBrowserCommand(bridge, 'open', openParams, 25000, async (res) =>
+          await maybeEscalateVisual(res, args, fmt, (tabId) =>
+            bridge.request('snapshot', { tab_id: tabId, include_screenshot: true, max_elements: 0, max_text_chars: 0, quality: openParams.quality, detach: openParams.detach }, 15000)
+          ), formatCtx
+        );
       }
       try {
         const res = await bridge.request('open', openParams, 25000);
-        return formatBrowserResult(res);
+        const finalRes = await maybeEscalateVisual(res, args, fmt, (tabId) =>
+          bridge.request('snapshot', { tab_id: tabId, include_screenshot: true, max_elements: 0, max_text_chars: 0, quality: openParams.quality, detach: openParams.detach }, 15000)
+        );
+        return formatBrowserResult(finalRes, formatCtx);
       } catch (err) {
         const msg = err?.message || String(err);
         const isBridgeError =
@@ -1058,27 +1135,43 @@ async function handleBrowserTool(bridge, action, args) {
         if (!isBridgeError) {
           return { isError: true, content: [{ type: 'text', text: msg }] };
         }
-        return await runPlaywrightCommand(async () => ({
-          ...(await pwFallback.open(openParams)),
-          fallbackReason: `Extensión ${bridge.label} no disponible (${msg}); usando Playwright headless privado sin sesión personal.`
-        }));
+        return await runPlaywrightCommand(async () => {
+          const res = await pwFallback.open(openParams);
+          res.fallbackReason = `Extensión ${bridge.label} no disponible (${msg}); usando Playwright headless privado sin sesión personal.`;
+          return await maybeEscalateVisual(res, args, fmt, (tabId) =>
+            pwFallback.snapshot({ tab_id: tabId, include_screenshot: true, max_elements: 0, max_text_chars: 0, quality: openParams.quality })
+          );
+        }, formatCtx);
       }
     }
     case 'snapshot': {
+      const fmt = resolveFormatOptions(args, false);
       const snapParams = {
         tab_id: args.tab_id ?? null,
-        include_screenshot: args.include_screenshot ?? true,
+        include_screenshot: fmt.includeScreenshot,
+        viewport_only: fmt.viewportOnly,
         quality: args.quality ?? 70,
         max_elements: args.max_elements ?? 50,
         max_text_chars: args.max_text_chars ?? 4000,
         detach: args.detach ?? false
       };
+      const formatCtx = { ...fmt, isAct: false, ultraStore };
       if (requestedEngine === 'playwright' || usePlaywrightByTab) {
-        return await runPlaywrightCommand(() => pwFallback.snapshot(snapParams));
+        return await runPlaywrightCommand(async () => {
+          const res = await pwFallback.snapshot(snapParams);
+          return await maybeEscalateVisual(res, args, fmt, (tabId) =>
+            pwFallback.snapshot({ tab_id: tabId, include_screenshot: true, max_elements: 0, max_text_chars: 0, quality: snapParams.quality })
+          );
+        }, formatCtx);
       }
-      return await runBrowserCommand(bridge, 'snapshot', snapParams);
+      return await runBrowserCommand(bridge, 'snapshot', snapParams, 25000, async (res) =>
+        await maybeEscalateVisual(res, args, fmt, (tabId) =>
+          bridge.request('snapshot', { tab_id: tabId, include_screenshot: true, max_elements: 0, max_text_chars: 0, quality: snapParams.quality, detach: snapParams.detach }, 15000)
+        ), formatCtx
+      );
     }
     case 'act': {
+      const fmt = resolveFormatOptions(args, true);
       const forUser = Boolean(args.for_user);
       const ensureVisible = Boolean(args.ensure_window_visible || forUser);
       const actParams = {
@@ -1086,7 +1179,8 @@ async function handleBrowserTool(bridge, action, args) {
         actions: args.actions ?? [],
         wait_after_ms: args.wait_after_ms ?? 400,
         ...(args.include_snapshot !== undefined ? { include_snapshot: args.include_snapshot } : {}),
-        include_screenshot: args.include_screenshot ?? true,
+        include_screenshot: fmt.includeScreenshot,
+        viewport_only: fmt.viewportOnly,
         quality: args.quality ?? 70,
         max_elements: args.max_elements ?? 50,
         max_text_chars: args.max_text_chars ?? 4000,
@@ -1096,10 +1190,20 @@ async function handleBrowserTool(bridge, action, args) {
         ensure_window_visible: ensureVisible,
         active: Boolean(args.active)
       };
+      const formatCtx = { ...fmt, isAct: true, ultraStore };
       if (requestedEngine === 'playwright' || usePlaywrightByTab) {
-        return await runPlaywrightCommand(() => pwFallback.act(actParams));
+        return await runPlaywrightCommand(async () => {
+          const res = await pwFallback.act(actParams);
+          return await maybeEscalateVisual(res, args, fmt, (tabId) =>
+            pwFallback.snapshot({ tab_id: tabId, include_screenshot: true, max_elements: 0, max_text_chars: 0, quality: actParams.quality })
+          );
+        }, formatCtx);
       }
-      return await runBrowserCommand(bridge, 'act', actParams, 30000);
+      return await runBrowserCommand(bridge, 'act', actParams, 30000, async (res) =>
+        await maybeEscalateVisual(res, args, fmt, (tabId) =>
+          bridge.request('snapshot', { tab_id: tabId, include_screenshot: true, max_elements: 0, max_text_chars: 0, quality: actParams.quality, detach: actParams.detach }, 15000)
+        ), formatCtx
+      );
     }
     case 'group_tabs': {
       if (requestedEngine === 'playwright') {
@@ -1120,6 +1224,9 @@ async function handleBrowserTool(bridge, action, args) {
       return await runBrowserCommand(bridge, 'group_tabs', groupParams, 15000);
     }
     case 'close_tab': {
+      if (args.tab_id != null) {
+        ultraStore.deleteByTabId(args.tab_id);
+      }
       if (requestedEngine === 'playwright' || usePlaywrightByTab) {
         return await runPlaywrightCommand(() => pwFallback.closeTab(args.tab_id));
       }
@@ -1133,10 +1240,31 @@ async function handleBrowserTool(bridge, action, args) {
   }
 }
 
-async function runPlaywrightCommand(fn) {
+async function maybeEscalateVisual(res, args, fmt, fetchShotFn) {
+  if (!res || fmt.format !== 'auto' || !shouldAutoEscalateVisual(res, args)) {
+    return res;
+  }
+  const tabId = res?.tab?.id;
+  if (tabId == null || typeof fetchShotFn !== 'function') return res;
+  try {
+    const shotSnap = await fetchShotFn(tabId);
+    if (shotSnap?.imageBase64) {
+      return {
+        ...res,
+        imageBase64: shotSnap.imageBase64,
+        mimeType: shotSnap.mimeType || 'image/jpeg',
+        screenshotWarning: shotSnap.screenshotWarning || res.screenshotWarning || null,
+        autoEscalated: 'visual_page'
+      };
+    }
+  } catch {}
+  return res;
+}
+
+async function runPlaywrightCommand(fn, formatCtx = null) {
   try {
     const res = await fn();
-    return formatBrowserResult(res);
+    return formatBrowserResult(res, formatCtx);
   } catch (err) {
     return {
       isError: true,
@@ -1145,12 +1273,22 @@ async function runPlaywrightCommand(fn) {
   }
 }
 
-function formatBrowserResult(res) {
+function formatBrowserResult(res, formatCtx = null) {
   if (!res || typeof res !== 'object') {
     return { content: [{ type: 'text', text: String(res ?? '') }] };
   }
   const { imageBase64, mimeType, ...meta } = res;
-  const content = [{ type: 'text', text: JSON.stringify(meta, null, 2) }];
+  let textOut;
+  if (formatCtx?.isUltra && res.tab && formatCtx.ultraStore) {
+    textOut = formatCtx.ultraStore.formatOrDiff(res, {
+      ...formatCtx,
+      autoEscalated: res.autoEscalated,
+      actions: res.actions ?? res.actionsExecuted
+    });
+  } else {
+    textOut = JSON.stringify(meta, null, 2);
+  }
+  const content = [{ type: 'text', text: textOut }];
   if (imageBase64) {
     content.push({
       type: 'image',
@@ -1161,10 +1299,11 @@ function formatBrowserResult(res) {
   return { content };
 }
 
-async function runBrowserCommand(bridge, cmd, params, timeoutMs = 25000) {
+async function runBrowserCommand(bridge, cmd, params, timeoutMs = 25000, postProcessFn = null, formatCtx = null) {
   try {
     const res = await bridge.request(cmd, params, timeoutMs);
-    return formatBrowserResult(res);
+    const finalRes = typeof postProcessFn === 'function' ? await postProcessFn(res) : res;
+    return formatBrowserResult(finalRes, formatCtx);
   } catch (err) {
     return {
       isError: true,
@@ -1205,7 +1344,7 @@ stdinRl.on('line', async (line) => {
         result: {
           protocolVersion: params?.protocolVersion || '2024-11-05',
           capabilities: { tools: {} },
-          serverInfo: { name: 'antigravity-operator', version: '1.1.1' },
+          serverInfo: { name: 'antigravity-operator', version: '1.2.1' },
           instructions: [
             'Antigravity Operator (Windows Desktop + Chrome/Firefox + Playwright fallback):',
             '- Browser Mode 1 (silent background research): use engine="playwright" for public sites without login (close your tabs when done), or engine="extension" with active=false, for_user=false for logged-in personal sessions.',
